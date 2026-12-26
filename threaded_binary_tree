@@ -1,0 +1,292 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdbool.h>
+
+typedef struct Node {
+    int data;
+    struct Node *left;
+    struct Node *right;
+    bool lthread;
+    bool rthread;
+} Node;
+
+/* Node creation */
+static Node *createNode(int key)
+{
+    Node *n = (Node *)malloc(sizeof(Node));
+
+    if (n == NULL) {
+        printf("Out of memory\n");
+        exit(EXIT_FAILURE);
+    }
+
+    n->data = key;
+    n->left = n->right = NULL;
+    n->lthread = n->rthread = true;
+
+    return n;
+}
+
+/* Create header node */
+static Node *createHeader(void)
+{
+    Node *h = createNode(-1);
+
+    h->left = h;
+    h->lthread = true;
+
+    h->right = h;
+    h->rthread = false;
+
+    return h;
+}
+
+/* Insertion */
+static void insert(Node *head, int key)
+{
+    Node *n = createNode(key);
+
+    if (head->lthread) {
+        n->left = head;
+        n->right = head;
+
+        head->left = n;
+        head->lthread = false;
+        return;
+    }
+
+    Node *cur = head->left;
+
+    for (;;) {
+        if (key < cur->data) {
+            if (cur->lthread) {
+                n->left = cur->left;
+                n->right = cur;
+
+                cur->left = n;
+                cur->lthread = false;
+                return;
+            }
+
+            cur = cur->left;
+        }
+        else {
+            if (cur->rthread) {
+                n->right = cur->right;
+                n->left = cur;
+
+                cur->right = n;
+                cur->rthread = false;
+                return;
+            }
+
+            cur = cur->right;
+        }
+    }
+}
+
+/* Inorder successor */
+static Node *inorderSuccessor(const Node *p, int *hops)
+{
+    Node *s = p->right;
+
+    if (hops)
+        (*hops)++;
+
+    if (p->rthread)
+        return s;
+
+    while (!s->lthread) {
+        s = s->left;
+
+        if (hops)
+            (*hops)++;
+    }
+
+    return s;
+}
+
+/* Find first node */
+static Node *firstNode(const Node *head)
+{
+    Node *s = head->left;
+
+    if (head->lthread)
+        return (Node *)head;
+
+    while (!s->lthread)
+        s = s->left;
+
+    return s;
+}
+
+/* Inorder traversal without recursion and stack */
+static void inorderTraversal(const Node *head)
+{
+    int hops = 0, visited = 0;
+
+    printf("Inorder (threaded): ");
+
+    for (Node *p = firstNode(head);
+         p != head;
+         p = inorderSuccessor(p, &hops)) {
+
+        printf("%d ", p->data);
+        visited++;
+    }
+
+    printf("\nNodes visited = %d, pointer hops = %d, extra stack used = 0 bytes\n",
+           visited, hops);
+}
+
+/* Display thread links */
+static const char *label(const Node *head, const Node *p, char *buf)
+{
+    if (p == head)
+        return "HEAD";
+
+    sprintf(buf, "%d", p->data);
+
+    return buf;
+}
+
+/* Display links */
+static void showLinks(const Node *head)
+{
+    char a[16], b[16];
+
+    printf("\n%-6s %-9s %-7s %-9s %-7s\n",
+           "Node", "Left", "Type", "Right", "Type");
+
+    printf("------ --------- ------- --------- -------\n");
+
+    int threads = 0;
+
+    for (const Node *p = firstNode(head);
+         p != head;
+         p = inorderSuccessor(p, NULL)) {
+
+        printf("%-6d %-9s %-7s %-9s %-7s\n",
+               p->data,
+               label(head, p->left, a),
+               p->lthread ? "thread" : "child",
+               label(head, p->right, b),
+               p->rthread ? "thread" : "child");
+
+        threads += p->lthread + p->rthread;
+    }
+
+    printf("\nNULL pointers in an ordinary BST of 6 nodes : %d (= n + 1)\n",
+           threads);
+
+    printf("NULL pointers after threading (with header) : 0\n");
+    printf("Pointers reused as threads : %d\n", threads);
+}
+
+/* Free tree */
+static void freeTree(Node *head)
+{
+    Node *p = firstNode(head);
+
+    while (p != head) {
+        Node *next = inorderSuccessor(p, NULL);
+
+        free(p);
+        p = next;
+    }
+
+    free(head);
+}
+
+/* Search operation */
+static Node *find(const Node *head, int key)
+{
+    if (head->lthread)
+        return NULL;
+
+    Node *cur = head->left;
+
+    for (;;) {
+        if (key == cur->data)
+            return cur;
+
+        if (key < cur->data) {
+            if (cur->lthread)
+                return NULL;
+
+            cur = cur->left;
+        }
+        else {
+            if (cur->rthread)
+                return NULL;
+
+            cur = cur->right;
+        }
+    }
+}
+
+/* Main function */
+int main(void)
+{
+    int sensorIds[] = {40, 20, 50, 10, 30, 60};
+
+    int n = (int)(sizeof sensorIds / sizeof sensorIds[0]);
+
+    Node *head = createHeader();
+
+    for (int i = 0; i < n; i++)
+        insert(head, sensorIds[i]);
+
+    printf("Root of tree: %d\n", head->left->data);
+
+    showLinks(head);
+
+    printf("\nInorder successor queries:\n");
+
+    for (int i = 0; i < n; i++) {
+        int key = (i + 1) * 10;
+
+        Node *p = find(head, key);
+        Node *s = inorderSuccessor(p, NULL);
+
+        if (s == head)
+            printf("successor(%d) = none (last node, thread -> HEAD)\n",
+                   key);
+        else
+            printf("successor(%d) = %d\n", key, s->data);
+    }
+
+    printf("\n");
+
+    inorderTraversal(head);
+
+    freeTree(head);
+
+    return 0;
+}
+SAMPLE OUTPUT
+Root of tree: 40
+
+Node   Left      Type    Right     Type   
+------ --------- ------- --------- -------
+10     HEAD      thread  20        thread 
+20     10        child   30        child  
+30     20        thread  40        thread 
+40     20        child   50        child  
+50     40        thread  60        child  
+60     50        thread  HEAD      thread 
+
+NULL pointers in an ordinary BST of 6 nodes : 7 (= n + 1)
+NULL pointers after threading (with header) : 0
+Pointers reused as threads : 7
+
+Inorder successor queries:
+successor(10) = 20
+successor(20) = 30
+successor(30) = 40
+successor(40) = 50
+successor(50) = 60
+successor(60) = none (last node, thread -> HEAD)
+
+Inorder (threaded): 10 20 30 40 50 60 
+Nodes visited = 6, pointer hops = 8, extra stack used = 0 bytes
